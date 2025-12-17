@@ -161,13 +161,16 @@ class StateMachine:
 
     def set_state(self,new_state: State):
         self.current_state = new_state
-        self.anim_manager.set_animation(new_state)
+        self.anim_manager.set_animation(new_state.name)
         self.refresh_time = self.state_delays[self.current_state]
     
 
     def set_state_from_string(self, new_state: str):
-        if( new_state in State):
-            self.set_state(State[new_state])
+        try:
+            state_enum = State[new_state]  # Get enum by name
+            self.set_state(state_enum)
+        except KeyError:
+            print(f"Invalid state: {new_state}")
 
         
 
@@ -179,6 +182,8 @@ class PetWidget(QWidget):
     A self-contained pet widget that can be used as a child widget.
     No window flags, no setMask(), just renders the sprite.
     """
+
+    speed : int = 200
     def __init__(self, pet_name, size=64, parent=None):
         super().__init__(parent)
         
@@ -190,11 +195,13 @@ class PetWidget(QWidget):
         self.sprite_sheet = QPixmap(f"Assets/{pet_name} Sprite Sheet.png")
         frames_data = json.load(open(f"Assets/{pet_name} Sprite Sheet.json"))["frames"]
 
-
+        self.velocity = QPoint(0, 0)
         
         # Animation manager (each pet has its own)
         self.anim_manager = AnimationManager(pet_name, frames_data)
         self.state_machine = StateMachine(State.Idle,self.anim_manager)
+
+
 
         
         # Display label
@@ -222,13 +229,77 @@ class PetWidget(QWidget):
     
     def update_tick(self):
         current_time = time.time()
+        #create delta time
         delta_time = current_time - self.last_update_time
         self.last_update_time = current_time
         self.state_machine.refresh_time -= delta_time
+
+        #update state machine 
         if(self.state_machine.refresh_time < 0):
             self.state_machine.reroll_state()
+            if(self.state_machine.current_state == State.Movement):
+                self.set_random_direction()
+        #update velocity
+        if self.state_machine.current_state == State.Movement:
+            self.update_movement(delta_time)
+        else:
+            self.velocity = QPoint(0, 0)
         self.anim_manager.update(delta_time)
         self.render_frame()
+
+
+    def update_movement(self, delta_time):
+        """Handle movement when in Movement state"""
+        # Move the pet
+        if self.parent():
+            # Calculate new position
+            new_x = self.x() + int(self.velocity.x() * delta_time)
+            new_y = self.y() + int(self.velocity.y() * delta_time)
+
+
+            
+            # Bounce off walls
+            if new_x <= 0 or new_x >= self.parent().width() - self.width():
+                self.velocity.setX(-self.velocity.x())  # Reverse X direction
+                new_x = max(0, min(new_x, self.parent().width() - self.width()))
+                self.flip_direction()
+                 
+            
+            if new_y <= 0 or new_y >= self.parent().height() - self.height():
+                self.velocity.setY(-self.velocity.y())  # Reverse Y direction
+                new_y = max(0, min(new_y, self.parent().height() - self.height()))
+            
+            self.move(new_x, new_y)
+
+    def set_random_direction(self):
+        """Set a random direction (8 directions)"""
+        directions = [
+            (1, 0),   # Right
+            (1, 1),   # Down-Right
+            (0, 1),   # Down
+            (-1, 1),  # Down-Left
+            (-1, 0),  # Left
+            (-1, -1), # Up-Left
+            (0, -1),  # Up
+            (1, -1),  # Up-Right
+        ]
+        
+        dx, dy = random.choice(directions)
+        
+        # Normalize diagonal movement so speed is consistent
+        import math
+        magnitude = math.sqrt(dx*dx + dy*dy)
+        if magnitude > 0:
+            dx = dx / magnitude
+            dy = dy / magnitude
+        
+        self.velocity = QPoint(int(dx * self.speed), int(dy * self.speed))
+        
+        # Update facing direction
+        if dx < 0:
+            self.facing_left = True
+        elif dx > 0:
+            self.facing_left = False
     
     def render_frame(self):
         frame_data = self.anim_manager.get_current_frame()
@@ -260,15 +331,34 @@ class PetWidget(QWidget):
     
     def flip_direction(self):
         self.facing_left = not self.facing_left
-    
+
+
+
+    #movement logic
+        
+    #def handle_boarder():
+
+
+    def face_left(self,faceLeft: bool):
+        if(faceLeft):
+            self.facing_left = True
+        else:
+            self.face_left = False
+
     # Optional: Make pets draggable within the parent window
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             self.dragging = True
             self.drag_offset = event.pos()
 
+        
+
+
+
     def set_state(self, new_state: str):
         self.state_machine.set_state_from_string(new_state)
+        if(self.state_machine.current_state == State.Movement):
+                self.set_random_direction()
     
     def mouseMoveEvent(self, event):
         if self.dragging:
